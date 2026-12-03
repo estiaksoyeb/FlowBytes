@@ -11,7 +11,11 @@ data class ActiveAppTraffic(
     val txSpeed: Long,
     val totalSpeed: Long,
     val rxRatio: Float = 0f,
-    val txRatio: Float = 0f
+    val txRatio: Float = 0f,
+    // Bytes accumulated since the popup was opened (never decrease while it stays open).
+    val totalRx: Long = 0L,
+    val totalTx: Long = 0L,
+    val totalBytes: Long = 0L
 )
 
 data class FloatingTrafficState(

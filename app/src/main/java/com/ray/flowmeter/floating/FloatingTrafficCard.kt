@@ -78,16 +78,23 @@ fun FloatingTrafficCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(20.dp),
+                    .height(26.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = stringResource(R.string.floating_window_title),
-                    color = Color(0xEEFFFFFF),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Column {
+                    Text(
+                        text = stringResource(R.string.floating_window_title),
+                        color = Color(0xEEFFFFFF),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = stringResource(R.string.floating_window_since_opened),
+                        color = Color(0x66FFFFFF),
+                        fontSize = 8.5.sp
+                    )
+                }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -232,7 +239,7 @@ private fun AppTrafficRow(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(26.dp)
+            .height(30.dp)
             .clip(rowShape)
             .background(Color(0x14FFFFFF))
     ) {
@@ -322,78 +329,56 @@ private fun AppTrafficRow(
 
             Spacer(modifier = Modifier.width(6.dp))
 
-            // App Name (flexible with ellipsis)
-            Text(
-                text = app.appName,
-                color = Color(0xF2FFFFFF),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-
-            Spacer(modifier = Modifier.width(4.dp))
-
-            // Speed Indicators: Dual if both active (>= 1KB/s), or single dominant
-            val hasDualTraffic = app.rxSpeed >= 1000L && app.txSpeed >= 1000L
-
-            if (hasDualTraffic) {
+            // App name + cumulative DL/UL breakdown
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = app.appName,
+                    color = Color(0xF2FFFFFF),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "↓",
                         color = OrangeAccent,
-                        fontSize = 8.5.sp,
+                        fontSize = 7.5.sp,
                         fontWeight = FontWeight.Bold
                     )
-                    Spacer(modifier = Modifier.width(1.5.dp))
                     Text(
-                        text = formatFloatingSpeed(app.rxSpeed, speedUnit),
-                        color = Color(0xDEFFFFFF),
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.SemiBold
+                        text = formatFloatingTotal(app.totalRx, speedUnit),
+                        color = Color(0x99FFFFFF),
+                        fontSize = 8.sp
                     )
-                    Spacer(modifier = Modifier.width(3.5.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "↑",
                         color = CyanAccent,
-                        fontSize = 8.5.sp,
+                        fontSize = 7.5.sp,
                         fontWeight = FontWeight.Bold
                     )
-                    Spacer(modifier = Modifier.width(1.5.dp))
                     Text(
-                        text = formatFloatingSpeed(app.txSpeed, speedUnit),
-                        color = Color(0xDEFFFFFF),
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val isUploadDominant = app.txSpeed > app.rxSpeed
-                    val arrowText = if (isUploadDominant) "↑" else "↓"
-                    val arrowColor = if (isUploadDominant) CyanAccent else OrangeAccent
-                    val speedToDisplay = if (isUploadDominant) {
-                        if (app.txSpeed > 0) app.txSpeed else app.totalSpeed
-                    } else {
-                        if (app.rxSpeed > 0) app.rxSpeed else app.totalSpeed
-                    }
-
-                    Text(
-                        text = arrowText,
-                        color = arrowColor,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.width(2.dp))
-                    Text(
-                        text = formatFloatingSpeed(speedToDisplay, speedUnit),
-                        color = Color(0xDEFFFFFF),
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.SemiBold
+                        text = formatFloatingTotal(app.totalTx, speedUnit),
+                        color = Color(0x99FFFFFF),
+                        fontSize = 8.sp
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            // Main figure: cumulative bytes used by this app since the popup opened.
+            Text(
+                text = formatFloatingTotal(app.totalBytes, speedUnit),
+                color = Color.White,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
         }
     }
 }

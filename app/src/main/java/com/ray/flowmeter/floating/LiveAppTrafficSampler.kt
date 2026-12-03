@@ -53,6 +53,22 @@ fun formatFloatingSpeed(bytesPerSecond: Long, speedUnit: String = "BYTES"): Stri
     }
 }
 
+/**
+ * Formats a byte *total* (e.g. data used since the popup opened).
+ * Uses decimal units and a compact width so rows stay tidy.
+ */
+fun formatFloatingTotal(bytes: Long, speedUnit: String = "BYTES"): String {
+    val locale = Locale.getDefault()
+    val value = if (speedUnit == "BITS") bytes.coerceAtLeast(0L) * 8.0 else bytes.coerceAtLeast(0L).toDouble()
+    val suffix = if (speedUnit == "BITS") "b" else "B"
+    return when {
+        value >= 1_000_000_000.0 -> String.format(locale, "%.2f G%s", value / 1_000_000_000.0, suffix)
+        value >= 1_000_000.0 -> String.format(locale, "%.2f M%s", value / 1_000_000.0, suffix)
+        value >= 1_000.0 -> String.format(locale, "%.1f k%s", value / 1_000.0, suffix)
+        else -> String.format(locale, "%d %s", value.toLong(), suffix)
+    }
+}
+
 class LiveAppTrafficSampler(private val context: Context) {
 
     private val _state = MutableStateFlow(FloatingTrafficState())
@@ -89,14 +105,17 @@ class LiveAppTrafficSampler(private val context: Context) {
     // Snapshots for per-UID delta calculation (NetworkStatsManager)
     private var lastSyncedUidStats = mutableMapOf<Int, Pair<Long, Long>>() // uid -> (rx, tx)
 
-    // Active app tracking
+    // Active app tracking — running totals since the popup opened.
     private data class TrackedApp(
         val uid: Int,
         var rxSpeed: Long = 0L,
         var txSpeed: Long = 0L,
         var totalSpeed: Long = 0L,
         var rxShare: Double = 0.0,
-        var txShare: Double = 0.0
+        var txShare: Double = 0.0,
+        // Cumulative bytes accumulated while the popup has been open. Never decreases.
+        var totalRx: Long = 0L,
+        var totalTx: Long = 0L
     )
     private val activeAppHistory = mutableMapOf<Int, TrackedApp>()
 
@@ -249,25 +268,22 @@ class LiveAppTrafficSampler(private val context: Context) {
             lastTotalTxBytes = currentTotalTx
             lastSampleTime = now
 
-            // If total device speed is idle (< 100 B/s), immediately clear the UI active apps.
-            // Retain recent app attribution in activeAppHistory for up to 4 seconds of pause
-            // so a new link click in the browser displays instantaneously without waiting for a new sync.
+            // If total device speed is idle (< 100 B/s), keep the accumulated totals visible.
+            // The card is a running tally of usage since it was opened, so an idle moment
+            // should not erase what has already been counted.
             if (totalSpeed < 100L) {
-                idleTicks++
-                for (tracked in activeAppHistory.values) {
-                    tracked.rxSpeed = 0L
-                    tracked.txSpeed = 0L
-                    tracked.totalSpeed = 0L
-                }
-                if (idleTicks >= 4) {
-                    activeAppHistory.clear()
-                }
+                val idleList = activeAppHistory.values
+                    .filter { it.totalRx + it.totalTx > 0L }
+                    .sortedByDescending { it.totalRx + it.totalTx }
+                    .take(3)
+                    .map { tracked -> formatTracked(tracked) }
+
                 _state.value = _state.value.copy(
                     rxSpeed = 0L,
                     txSpeed = 0L,
                     totalSpeed = 0L,
                     speedUnit = speedUnit,
-                    activeApps = emptyList()
+                    activeApps = idleList
                 )
                 return
             }
@@ -311,11 +327,6 @@ class LiveAppTrafficSampler(private val context: Context) {
 
             val allActiveUids = uidRxDeltas.keys + uidTxDeltas.keys
 
-            // Only clear active history if this sync is representative, so an in-progress download is not wiped by a 1 KB ping
-            if (isRxRepresentative || isTxRepresentative) {
-                activeAppHistory.clear()
-            }
-
             for (uid in allActiveUids) {
                 val rxDelta = uidRxDeltas[uid] ?: 0L
                 val txDelta = uidTxDeltas[uid] ?: 0L
@@ -326,6 +337,7 @@ class LiveAppTrafficSampler(private val context: Context) {
                 val rxShare = if (canScaleRx && totalNewRx > 0L) (rxDelta.toDouble() / totalNewRx).coerceIn(0.0, 1.0) else 0.0
                 val txShare = if (canScaleTx && totalNewTx > 0L) (txDelta.toDouble() / totalNewTx).coerceIn(0.0, 1.0) else 0.0
 
+                // Instantaneous speed for this tick (kept for the header/refresh logic).
                 val appRxSpeed = if (canScaleRx) {
                     (rxSpeed * rxShare).toLong()
                 } else if (rxDelta > 0L) {
@@ -338,51 +350,64 @@ class LiveAppTrafficSampler(private val context: Context) {
                     minOf((txDelta / dtSec).toLong(), txSpeed)
                 } else 0L
 
-                val appTotalSpeed = appRxSpeed + appTxSpeed
+                val existing = activeAppHistory[uid]
 
-                if (appTotalSpeed >= 100L) {
+                // Advance the running tally by the REAL per-app byte delta whenever we have it.
+                // Only when the flush lacked a usable per-app delta do we fall back to the
+                // device-speed estimate, and even then we cap it so the total never inflates.
+                val tickRx = when {
+                    rxDelta > 0L -> rxDelta
+                    else -> (appRxSpeed * dtSec).toLong()
+                }
+                val tickTx = when {
+                    txDelta > 0L -> txDelta
+                    else -> (appTxSpeed * dtSec).toLong()
+                }
+
+                val runningRx = (existing?.totalRx ?: 0L) + tickRx
+                val runningTx = (existing?.totalTx ?: 0L) + tickTx
+
+                if (runningRx + runningTx > 0L) {
                     activeAppHistory[uid] = TrackedApp(
                         uid = uid,
                         rxSpeed = appRxSpeed,
                         txSpeed = appTxSpeed,
-                        totalSpeed = appTotalSpeed,
+                        totalSpeed = appRxSpeed + appTxSpeed,
                         rxShare = rxShare,
-                        txShare = txShare
+                        txShare = txShare,
+                        totalRx = runningRx,
+                        totalTx = runningTx
                     )
                 }
             }
         } else {
-            // Between sync flushes: scale existing active apps with live device speed
-            val iterator = activeAppHistory.entries.iterator()
-            while (iterator.hasNext()) {
-                val entry = iterator.next()
-                val tracked = entry.value
+            // Between sync flushes: update instantaneous speeds only. Running totals
+            // are only advanced by real byte deltas, so they never overcount.
+            for (tracked in activeAppHistory.values) {
                 val appRxSpeed = (rxSpeed * tracked.rxShare).toLong()
                 val appTxSpeed = (txSpeed * tracked.txShare).toLong()
-                val appTotalSpeed = appRxSpeed + appTxSpeed
-
-                if (appTotalSpeed >= 100L) {
-                    tracked.rxSpeed = appRxSpeed
-                    tracked.txSpeed = appTxSpeed
-                    tracked.totalSpeed = appTotalSpeed
-                } else {
-                    iterator.remove()
-                }
+                tracked.rxSpeed = appRxSpeed
+                tracked.txSpeed = appTxSpeed
+                tracked.totalSpeed = appRxSpeed + appTxSpeed
             }
         }
 
-        // Sort active apps by total speed descending
+        // Rank apps by cumulative usage since the popup opened (highest first).
         val sortedTracked = activeAppHistory.values
-            .filter { it.totalSpeed >= 100L }
-            .sortedByDescending { it.totalSpeed }
+            .filter { it.totalRx + it.totalTx > 0L }
+            .sortedByDescending { it.totalRx + it.totalTx }
             .take(3)
 
-        val referenceSpeed = maxOf(totalSpeed, sortedTracked.firstOrNull()?.totalSpeed ?: 1L, 1L)
+        // Bar length is relative to the biggest consumer's running total.
+        val referenceBytes = maxOf(sortedTracked.firstOrNull()?.let { it.totalRx + it.totalTx } ?: 1L, 1L)
 
         val formattedList = sortedTracked.map { tracked ->
             val info = resolveAppInfo(tracked.uid)
-            val rxRatio = (tracked.rxSpeed.toFloat() / referenceSpeed).coerceIn(0f, 1f)
-            val txRatio = (tracked.txSpeed.toFloat() / referenceSpeed).coerceIn(0f, 1f)
+            val totalRx = tracked.totalRx
+            val totalTx = tracked.totalTx
+            val totalBytes = totalRx + totalTx
+            val rxRatio = (totalRx.toFloat() / referenceBytes).coerceIn(0f, 1f)
+            val txRatio = (totalTx.toFloat() / referenceBytes).coerceIn(0f, 1f)
 
             ActiveAppTraffic(
                 uid = tracked.uid,
@@ -393,7 +418,10 @@ class LiveAppTrafficSampler(private val context: Context) {
                 txSpeed = tracked.txSpeed,
                 totalSpeed = tracked.totalSpeed,
                 rxRatio = rxRatio,
-                txRatio = txRatio
+                txRatio = txRatio,
+                totalRx = totalRx,
+                totalTx = totalTx,
+                totalBytes = totalBytes
             )
         }
 
@@ -408,6 +436,25 @@ class LiveAppTrafficSampler(private val context: Context) {
         isSampling.set(false)
     }
 }
+
+    private fun formatTracked(tracked: TrackedApp): ActiveAppTraffic {
+        val info = resolveAppInfo(tracked.uid)
+        val totalRx = tracked.totalRx
+        val totalTx = tracked.totalTx
+        val totalBytes = totalRx + totalTx
+        return ActiveAppTraffic(
+            uid = tracked.uid,
+            packageName = info.packageName,
+            appName = info.appName,
+            icon = info.icon,
+            rxSpeed = 0L,
+            txSpeed = 0L,
+            totalSpeed = 0L,
+            totalRx = totalRx,
+            totalTx = totalTx,
+            totalBytes = totalBytes
+        )
+    }
 
     private fun captureUidStats(outStats: MutableMap<Int, Pair<Long, Long>>) {
         val nsm = networkStatsManager ?: return
