@@ -85,7 +85,6 @@ fun SettingsScreen(
     val useAmoled by viewModel.useAmoled.collectAsState()
     val showNotification by viewModel.showNotification.collectAsState()
     val floatingWindowEnabled by viewModel.floatingWindowEnabled.collectAsState()
-    val notificationTapAction by viewModel.notificationTapAction.collectAsState()
     val notificationContentType by viewModel.notificationContentType.collectAsState()
     val speedUnit by viewModel.speedUnit.collectAsState()
     val notificationIconScale by viewModel.notificationIconScale.collectAsState()
@@ -395,9 +394,6 @@ fun SettingsScreen(
                     )
                 }
             )
-        }
-
-        SettingsGroup(title = stringResource(R.string.settings_section_floating_window), staggerIndex = 3) {
             SettingsItem(
                 icon = Icons.Rounded.PictureInPicture,
                 title = stringResource(R.string.settings_floating_window_toggle),
@@ -409,6 +405,8 @@ fun SettingsScreen(
                             if (enabled) {
                                 if (PermissionHelper.hasOverlayPermission(context)) {
                                     viewModel.setFloatingWindowEnabled(true)
+                                    // Open once right away so the user sees what the toggle controls;
+                                    // afterwards the speed notification toggles it.
                                     com.ray.flowmeter.floating.FloatingTrafficManager.getInstance(context).show()
                                 } else {
                                     val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:${context.packageName}".toUri())
@@ -419,33 +417,15 @@ fun SettingsScreen(
                                 com.ray.flowmeter.floating.FloatingTrafficManager.getInstance(context).hide()
                             }
                         },
+                        enabled = monitoringEnabled == true,
                         colors = switchColors,
                         thumbContent = { thumbContent(floatingWindowEnabled) }
                     )
                 }
             )
-
-            SettingsItem(
-                icon = Icons.Rounded.TouchApp,
-                title = stringResource(R.string.settings_notification_tap_action),
-                subtitle = if (notificationTapAction == "FLOATING") {
-                    stringResource(R.string.action_open_floating)
-                } else {
-                    stringResource(R.string.action_open_app)
-                },
-                onClick = {
-                    val nextAction = if (notificationTapAction == "APP") "FLOATING" else "APP"
-                    if (nextAction == "FLOATING" && !PermissionHelper.hasOverlayPermission(context)) {
-                        val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:${context.packageName}".toUri())
-                        overlayPermissionLauncher.launch(intent)
-                    } else {
-                        viewModel.setNotificationTapAction(nextAction)
-                    }
-                }
-            )
         }
 
-        SettingsGroup(title = stringResource(R.string.settings_section_alerts), staggerIndex = 4) {
+        SettingsGroup(title = stringResource(R.string.settings_section_alerts), staggerIndex = 3) {
             SettingsItem(
                 icon = Icons.Rounded.WarningAmber,
                 title = stringResource(R.string.settings_data_alerts),

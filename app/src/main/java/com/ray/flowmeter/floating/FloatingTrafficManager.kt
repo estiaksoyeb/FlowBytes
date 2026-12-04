@@ -136,6 +136,8 @@ class FloatingTrafficManager private constructor(private val context: Context) {
             }
         }
 
+        // Closing the window only hides it: the "Live Traffic Window" setting stays on, so the
+        // notification tap can reopen it. The setting is turned off only from Settings.
         cleanup()
     }
 

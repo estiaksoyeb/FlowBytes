@@ -90,6 +90,10 @@ class NetworkMonitoringService : Service() {
     private var currentTotalSpeed: Long = 0
     private var notificationStartTime: Long = 0
 
+    // Bumped whenever the notification's tap target is rebuilt so the OS treats it as a fresh
+    // notification; otherwise an identical one is deduplicated and keeps its old click intent.
+    private var notificationTapTag = 0
+
     private var isForeground = false
 
     private var cachedWifiUsage: Long = 0
@@ -131,7 +135,7 @@ class NetworkMonitoringService : Service() {
     private var widgetUsageType = "DAILY"
     private var widgetShowSpeed = true
     private var speedUnitStr = "BYTES"
-    private var notificationTapAction = "APP"
+    private var floatingWindowEnabled = false
 
     private var isScreenOn = true
 
@@ -242,9 +246,10 @@ class NetworkMonitoringService : Service() {
         serviceScope.launch { repository.trafficResetBelowThresholdTime.collect { trafficResetBelowThresholdTime = it } }
         serviceScope.launch { repository.trafficResetSpeed.collect { trafficResetSpeed = it } }
         serviceScope.launch {
-            repository.notificationTapAction.collect {
-                if (notificationTapAction != it) {
-                    notificationTapAction = it
+            repository.floatingWindowEnabled.collect {
+                if (floatingWindowEnabled != it) {
+                    floatingWindowEnabled = it
+                    notificationTapTag++
                     updateStats(force = true)
                 }
             }
@@ -888,13 +893,15 @@ class NetworkMonitoringService : Service() {
     }
 
     private fun createNotification(customLayout: RemoteViews, iconText: String): Notification {
-        val contentPendingIntent = if (notificationTapAction == "FLOATING" && com.ray.flowmeter.utils.PermissionHelper.hasOverlayPermission(this)) {
+        val contentPendingIntent = if (floatingWindowEnabled && com.ray.flowmeter.utils.PermissionHelper.hasOverlayPermission(this)) {
             val floatingIntent = Intent(this, NetworkMonitoringService::class.java).apply {
                 action = ACTION_TOGGLE_FLOATING_TRAFFIC
             }
             PendingIntent.getService(
                 this,
-                10,
+                // Distinct request code per rebuild so the updated notification is not
+                // deduplicated by the OS, which would leave the old click intent in place.
+                notificationTapTag,
                 floatingIntent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
@@ -939,27 +946,13 @@ class NetworkMonitoringService : Service() {
             builder.foregroundServiceBehavior = NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE
         }
 
-        if (com.ray.flowmeter.utils.PermissionHelper.hasOverlayPermission(this)) {
-            val toggleIntent = Intent(this, NetworkMonitoringService::class.java).apply {
-                action = ACTION_TOGGLE_FLOATING_TRAFFIC
-            }
-            val togglePendingIntent = PendingIntent.getService(
-                this,
-                11,
-                toggleIntent,
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            )
-            builder.addAction(
-                0,
-                getString(R.string.tile_floating_traffic),
-                togglePendingIntent
-            )
-        }
-
         return builder.build()
     }
 
     private fun updateNotification(customLayout: RemoteViews, iconText: String) {
+        // Bump the tap tag so the rebuilt notification is never deduplicated by the OS; a
+        // dropped update would otherwise leave a stale click intent attached to the shade.
+        notificationTapTag++
         val notification = createNotification(customLayout, iconText)
         val manager = getSystemService(NotificationManager::class.java)
         manager.safeNotify(NOTIFICATION_ID, notification)
