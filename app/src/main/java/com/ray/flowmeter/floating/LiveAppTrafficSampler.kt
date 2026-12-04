@@ -272,11 +272,15 @@ class LiveAppTrafficSampler(private val context: Context) {
             // The card is a running tally of usage since it was opened, so an idle moment
             // should not erase what has already been counted.
             if (totalSpeed < 100L) {
-                val idleList = activeAppHistory.values
+                val idleTracked = activeAppHistory.values
                     .filter { it.totalRx + it.totalTx > 0L }
                     .sortedByDescending { it.totalRx + it.totalTx }
                     .take(3)
-                    .map { tracked -> formatTracked(tracked) }
+
+                // Same bar scaling as the active path, so the color fill does not vanish
+                // when the connection goes quiet.
+                val idleReference = maxOf(idleTracked.firstOrNull()?.let { it.totalRx + it.totalTx } ?: 1L, 1L)
+                val idleList = idleTracked.map { tracked -> formatTracked(tracked, idleReference) }
 
                 _state.value = _state.value.copy(
                     rxSpeed = 0L,
@@ -437,7 +441,7 @@ class LiveAppTrafficSampler(private val context: Context) {
     }
 }
 
-    private fun formatTracked(tracked: TrackedApp): ActiveAppTraffic {
+    private fun formatTracked(tracked: TrackedApp, referenceBytes: Long): ActiveAppTraffic {
         val info = resolveAppInfo(tracked.uid)
         val totalRx = tracked.totalRx
         val totalTx = tracked.totalTx
@@ -450,6 +454,8 @@ class LiveAppTrafficSampler(private val context: Context) {
             rxSpeed = 0L,
             txSpeed = 0L,
             totalSpeed = 0L,
+            rxRatio = (totalRx.toFloat() / maxOf(referenceBytes, 1L)).coerceIn(0f, 1f),
+            txRatio = (totalTx.toFloat() / maxOf(referenceBytes, 1L)).coerceIn(0f, 1f),
             totalRx = totalRx,
             totalTx = totalTx,
             totalBytes = totalBytes
