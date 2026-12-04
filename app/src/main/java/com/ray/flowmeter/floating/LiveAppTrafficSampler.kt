@@ -175,6 +175,44 @@ class LiveAppTrafficSampler(private val context: Context) {
         lastSyncedUidStats.clear()
     }
 
+    /**
+     * Zeroes the running totals and immediately publishes an empty card, then resumes logging
+     * from the current moment. Local and cheap: it does not tear down the sampling loop, so
+     * there is no gap in measurement while the refresh is applied.
+     */
+    fun restart(scope: CoroutineScope) {
+        // Clear from the same dispatcher the sampling loop uses, and only while no sample is
+        // in flight, so updateSample() can never re-introduce a pre-refresh delta.
+        scope.launch(Dispatchers.IO) {
+            while (!isSampling.compareAndSet(false, true)) {
+                yield()
+            }
+            try {
+                activeAppHistory.clear()
+                idleTicks = 0
+                // Re-baseline counters so the next sample starts measuring from this point.
+                lastSyncedUidStats.clear()
+                captureUidStats(lastSyncedUidStats)
+                lastTotalRxBytes = TrafficStats.getTotalRxBytes()
+                lastTotalTxBytes = TrafficStats.getTotalTxBytes()
+                lastSampleTime = System.currentTimeMillis()
+
+                _state.value = _state.value.copy(
+                    rxSpeed = 0L,
+                    txSpeed = 0L,
+                    totalSpeed = 0L,
+                    speedUnit = speedUnit,
+                    activeApps = emptyList()
+                )
+            } finally {
+                isSampling.set(false)
+            }
+        }
+        if (sampleJob?.isActive != true) {
+            start(scope)
+        }
+    }
+
     @Suppress("DEPRECATION")
     private fun registerPollAssist() {
         val nsm = networkStatsManager ?: return

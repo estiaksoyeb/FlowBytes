@@ -90,6 +90,7 @@ class FloatingTrafficManager private constructor(private val context: Context) {
                         state = state,
                         onClose = { hide() },
                         onOpenApp = { openApp() },
+                        onRefresh = { sampler.restart(scope) },
                         modifier = Modifier.pointerInput(Unit) {
                             detectDragGestures { change, dragAmount ->
                                 change.consume()

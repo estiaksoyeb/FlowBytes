@@ -112,10 +112,13 @@
     <string name="settings_notification_tap_action">Notification Tap Action</string>
     <string name="settings_notification_tap_desc">Action when tapping the ongoing speed notification</string>
     <string name="action_open_app">Open App</string>
+    <string name="action_expand">Expand</string>
+    <string name="action_collapse">Collapse</string>
+    <string name="action_refresh">Reset counters</string>
     <string name="action_open_floating">Open Floating Window</string>
     <string name="floating_window_title">Network Traffic</string>
     <string name="floating_window_no_traffic">Waiting for app traffic\u2026</string>
-    <string name="floating_window_since_opened">Data used since opened</string>
+    <string name="floating_window_since_opened">Data used since opened this</string>
     <string name="msg_overlay_permission_required">Display over other apps permission is required for the floating window.</string>
     <string name="btn_grant_permission">Grant</string>
     <string name="tile_floating_traffic">Live Traffic</string>
