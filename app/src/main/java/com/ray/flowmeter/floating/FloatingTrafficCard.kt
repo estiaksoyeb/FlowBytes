@@ -90,7 +90,7 @@ fun FloatingTrafficCard(
                 Spacer(modifier = Modifier.height(3.dp))
             }
 
-            // Header Row: Minimal Title + Action Icons (Expand/Collapse, Refresh, Open App & Close)
+            // Header Row: Minimal Title + Action Icons (Expand/Collapse, Open App, Refresh & Close)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -124,24 +124,24 @@ fun FloatingTrafficCard(
                     }
 
                     IconButton(
-                        onClick = onRefresh,
-                        modifier = Modifier.size(20.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = stringResource(R.string.action_refresh),
-                            tint = Color(0x99FFFFFF),
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-
-                    IconButton(
                         onClick = onOpenApp,
                         modifier = Modifier.size(20.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                             contentDescription = stringResource(R.string.action_open_app),
+                            tint = Color(0x99FFFFFF),
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onRefresh,
+                        modifier = Modifier.size(20.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = stringResource(R.string.action_refresh),
                             tint = Color(0x99FFFFFF),
                             modifier = Modifier.size(13.dp)
                         )
